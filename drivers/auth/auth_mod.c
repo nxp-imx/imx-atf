@@ -271,6 +271,21 @@ static int auth_signature(const auth_method_param_sig_t *param,
 					__func__, __LINE__, rc);
 				return rc;
 			}
+
+			/*
+			 * FIX-13 (VIMX-17): redundant re-check of the ROTPK
+			 * hash comparison for fault-injection resistance. A
+			 * single glitch that skips the first check must also
+			 * defeat this one before the platform root key is
+			 * accepted.
+			 */
+			rc = crypto_mod_verify_hash(cnv_pk_ptr, cnv_pk_len,
+						    pk_plat_ptr, pk_plat_len);
+			if (rc != 0) {
+				VERBOSE("[TBB] %s():%d failed with error code %d.\n",
+					__func__, __LINE__, rc);
+				return rc;
+			}
 		} else {
 			/* Platform supports full ROTPK */
 			if ((pk_len != pk_plat_len) ||
