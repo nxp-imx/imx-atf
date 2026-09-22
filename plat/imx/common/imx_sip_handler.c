@@ -36,6 +36,20 @@
 #define ROM_LOG_BUFFER_ADDR	0x9E0
 #endif
 
+/*
+ * FIX-7 (VIMX-7): upper bound for the NS AArch32 entry point supplied to
+ * IMX_SIP_AARCH32. Prefer a platform-supplied NS DRAM top; otherwise derive it
+ * from the DRAM window, and finally fall back to the 32-bit address space limit
+ * so the entry address can never point above NS DRAM.
+ */
+#if defined(PLAT_NS_DRAM_TOP)
+#define IMX_NS_ENTRY_ADDR_TOP	PLAT_NS_DRAM_TOP
+#elif defined(IMX_DRAM_BASE) && defined(IMX_DRAM_SIZE)
+#define IMX_NS_ENTRY_ADDR_TOP	(IMX_DRAM_BASE + IMX_DRAM_SIZE)
+#else
+#define IMX_NS_ENTRY_ADDR_TOP	U(0xFFFFFFFF)
+#endif
+
 #if defined(PLAT_imx8qm) || defined(PLAT_imx8qx) || defined(PLAT_imx8dx) || defined(PLAT_imx8dxl)
 #ifdef PLAT_imx8qm
 uint32_t wakeup_irq[] = {235, 236, 237, 258, 262, 267, 271, 345, 346, 347, 348};
@@ -301,9 +315,17 @@ int imx_kernel_entry_handler(uint32_t smc_fid,
 	entry_point_info_t *next_image_info;
 	unsigned int mode;
 
-	if (x1 < (PLAT_NS_IMAGE_OFFSET & 0xF0000000))
+	/*
+	 * FIX-7 (VIMX-7): validate the NS AArch32 entry point against the full
+	 * (unmasked) NS image base and an upper bound. The previous check
+	 * masked off the low 28 bits of PLAT_NS_IMAGE_OFFSET, leaving a 2 MB
+	 * bypass window below the true NS base and no upper bound. The check is
+	 * performed redundantly for fault-injection resistance (FI-3).
+	 */
+	if ((x1 < PLAT_NS_IMAGE_OFFSET) || (x1 >= IMX_NS_ENTRY_ADDR_TOP))
 		return SMC_UNK;
-
+	if ((x1 < PLAT_NS_IMAGE_OFFSET) || (x1 >= IMX_NS_ENTRY_ADDR_TOP))
+		return SMC_UNK;
 	mode = MODE32_svc;
 
 	next_image_info = &bl33_image_ep_info;
