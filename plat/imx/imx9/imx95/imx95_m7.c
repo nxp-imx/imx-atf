@@ -24,6 +24,46 @@
 #define CPU_RUN_MODE_STOP		2
 #define CPU_RUN_MODE_SLEEP		3
 
+/*
+ * FIX-8 (VIMX-20, VIMX-21): validate the NS-supplied M7 reset vector before
+ * forwarding it to the SCMI System Manager. The SM writes the value verbatim
+ * into the M7 restart-address register (imx-sm: s_cpuMgmtInfo[CPU_IDX_M7P]
+ * .vectorRegLow = &BLK_CTRL_S_AONMIX->INITVTOR, vectorShift = 0), documented in
+ * the SoC header as "M7restart address" (INITVTOR_M7, bits [31:7]). The SM does
+ * not range-check it (DEV_SM_CpuResetVectorCheck() only checks CpuIsReserved),
+ * so this BL31 check is meaningful defence-in-depth.
+ *
+ * The register access is done by the A-core/SM, but the *value* it holds is the
+ * M7's initial vector-table base, which the M7 fetches over its own bus after
+ * reset is released. It is therefore an M7-core-view address, where the M7 TCM
+ * (ITCM) starts at 0x0 - not the A-core/system alias (0x203C0000). This matches
+ * the U-Boot bootaux validation for the M7, which checks the reset address
+ * against M7_TCML_BASE_MCORE_ADDR = 0x0, size M7_TCML_MAX_SIZE = 0x80000
+ * (arch/arm/include/asm/arch-imx9/imx-regs.h), and its note that the M-core
+ * image PC/SP are expected "at 0x0 (TCMUL/IDTCM)".
+ *
+ *   - M7 TCML (M7 view): base 0x0, up to 512 KB (M7_CFG[TCM_SIZE]).
+ *
+ * A platform may adjust the bounds by pre-defining the macros below.
+ */
+#ifndef IMX95_M7_TCM_BASE
+#define IMX95_M7_TCM_BASE		U(0x00000000)	/* M7 view: TCML base */
+#endif
+#ifndef IMX95_M7_TCM_SIZE
+#define IMX95_M7_TCM_SIZE		U(0x00080000)	/* up to 512 KB TCML */
+#endif
+
+static bool m7_in_window(uint64_t addr, uint32_t base, uint32_t size)
+{
+	return (addr >= base) && (addr < (uint64_t)base + size);
+}
+
+static bool m7_addr_valid(uint64_t addr)
+{
+	/* M7 reset vector must lie in the M7-view TCML (based at 0x0). */
+	return m7_in_window(addr, IMX95_M7_TCM_BASE, IMX95_M7_TCM_SIZE);
+}
+
 int imx_src_handler(uint32_t smc_fid, u_register_t x1, u_register_t x2,
 		    u_register_t x3, void *handle)
 {
@@ -70,6 +110,9 @@ int imx_src_handler(uint32_t smc_fid, u_register_t x1, u_register_t x2,
 
 	switch(x1) {
 	case IMX_SIP_SRC_M4_RESET_ADDR_SET:
+		/* FIX-8 (VIMX-21): validate NS reset address before SCMI. */
+		if (!m7_addr_valid(x2))
+			return SMC_UNK;
 		ret = scmi_core_set_reset_addr(imx9_scmi_handle, x2,
 					       IMX9_SCMI_CPU_M7P,
 					       x3);
@@ -78,6 +121,9 @@ int imx_src_handler(uint32_t smc_fid, u_register_t x1, u_register_t x2,
 
 		break;
 	case IMX_SIP_SRC_M4_START:
+		/* FIX-8 (VIMX-20): validate NS reset vector before SCMI. */
+		if (!m7_addr_valid(x2))
+			return SMC_UNK;
 		if (num_lm != 2) {
 			INFO("start reset vector to %lx\n", x2);
 			ret = scmi_lmm_set_reset_vector(imx9_scmi_handle, LM_ID_M7,
