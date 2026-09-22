@@ -75,7 +75,7 @@ struct trdc_fuse_data fuse_data[] = {
 
 static uint32_t ele_read_common_fuse(uint32_t fuse_id)
 {
-	uint32_t msg, resp, val = 0;
+	uint32_t msg, resp, resp2, val = 0;
 
 	mmio_write_32(ELE_MU_TRx(0), ELE_READ_FUSE_REQ);
 	mmio_write_32(ELE_MU_TRx(1), fuse_id);
@@ -87,7 +87,14 @@ static uint32_t ele_read_common_fuse(uint32_t fuse_id)
 	msg = mmio_read_32(ELE_MU_RRx(0));
 	resp = mmio_read_32(ELE_MU_RRx(1));
 
-	if ((resp & 0xff) == 0xd6)
+	/*
+	 * FIX-13 (VIMX-18): confirm the ELE success status with a redundant
+	 * read of the response word before trusting the fuse value. A single
+	 * glitch skipping the status check would otherwise leave val == 0,
+	 * causing trdc_mgr_fused_slot_setup() to leave fused-off slots open.
+	 */
+	resp2 = mmio_read_32(ELE_MU_RRx(1));
+	if (((resp & 0xff) == 0xd6) && ((resp2 & 0xff) == 0xd6))
 		val = mmio_read_32(ELE_MU_RRx(2));
 
 	VERBOSE("resp %x; %x; %x", msg, resp, val);
