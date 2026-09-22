@@ -13,7 +13,25 @@
 int imx_lmm_handler(uint32_t smc_fid, u_register_t x1, u_register_t x2,
 		    u_register_t x3, void *handle)
 {
+	/*
+	 * FIX-8 (VIMX-8): the number of logical machines is defined by the
+	 * System Manager configuration and is not a fixed compile-time value
+	 * (it differs per board, e.g. 2 vs 3). Query it once from SCMI and
+	 * cache it, then reject any NS-supplied lm_id that is out of range
+	 * before forwarding to SCMI. The SM remains the primary enforcement
+	 * boundary; this is defence-in-depth in BL31.
+	 */
+	static uint32_t num_lm;
 	int ret;
+
+	if (num_lm == 0U) {
+		ret = scmi_lmm_protocol_attributes(imx9_scmi_handle, &num_lm);
+		if (ret)
+			return ret;
+	}
+
+	if ((uint32_t)x2 >= num_lm)
+		return SMC_UNK;
 
 	switch (x1) {
 	case IMX_SIP_LMM_BOOT:
