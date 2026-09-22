@@ -5,6 +5,7 @@
  */
 
 #include <assert.h>
+#include <errno.h>
 
 #include <common/debug.h>
 #include <drivers/io/io_block.h>
@@ -259,7 +260,16 @@ int plat_get_image_source(unsigned int image_id, uintptr_t *dev_handle,
 	int result;
 	const struct plat_io_policy *policy;
 
-	assert(image_id < ARRAY_SIZE(policies));
+	/*
+	 * FIX-14 (VIMX-23): runtime bounds check present in both Debug and
+	 * Release builds. The previous assert() alone compiled out when
+	 * ENABLE_ASSERTIONS=0, leaving policies[image_id] unchecked and its
+	 * function pointer callable in EL3 for an out-of-range image_id.
+	 */
+	if (image_id >= ARRAY_SIZE(policies)) {
+		WARN("%s: image_id %u out of range\n", __func__, image_id);
+		return -ENOENT;
+	}
 
 	policy = &policies[image_id];
 	result = policy->check(policy->image_spec);
