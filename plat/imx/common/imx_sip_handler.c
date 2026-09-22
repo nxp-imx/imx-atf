@@ -5,6 +5,7 @@
  */
 
 #include <arch.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <services/std_svc.h>
@@ -212,12 +213,31 @@ int imx_otp_handler(uint32_t smc_fid,
 
 	switch (smc_fid) {
 	case IMX_SIP_OTP_READ:
+		/*
+		 * FIX-11 (VIMX-14): the SCU enforces per-partition read access
+		 * to security-critical fuses (SRK hash, lifecycle, key material)
+		 * internally and is the primary boundary; those words are not
+		 * returned to a non-authorised partition regardless of this
+		 * call. A BL31-side denylist is intentionally NOT hard-coded
+		 * here because the SCU fuse-word security map is SoC/SECO-
+		 * firmware specific and not available in this tree; shipping
+		 * guessed indices would either fail to protect the real fuses or
+		 * wrongly reject legitimate reads (e.g. unique-ID word 16/17,
+		 * MAC words). Reads are therefore forwarded to the SCU, which
+		 * applies the authoritative access control.
+		 */
 		ret = sc_misc_otp_fuse_read(ipc_handle, x1, &fuse);
 		SMC_RET2(handle, ret, fuse);
 		break;
 	case IMX_SIP_OTP_WRITE:
-		ret = sc_misc_otp_fuse_write(ipc_handle, x1, x2);
-		SMC_RET1(handle, ret);
+		/*
+		 * FIX-11 (VIMX-22): NS-initiated OTP writes are irreversible and
+		 * can program lifecycle / key-revocation / debug fuses. Unlike
+		 * reads there is no legitimate reason for the normal world to
+		 * fuse OTP words through this SMC, so BL31 refuses to forward the
+		 * write to the SCU at all.
+		 */
+		SMC_RET1(handle, SMC_UNK);
 		break;
 	default:
 		ret = SMC_UNK;
