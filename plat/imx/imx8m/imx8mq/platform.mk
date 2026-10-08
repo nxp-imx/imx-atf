@@ -69,6 +69,13 @@ ifneq (${IMX_ANDROID_BUILD},true)
 $(eval $(call add_define,IMX8M_DDR4_DVFS))
 endif
 
+# i.MX8MQ only reserves 64KB of OCRAM for BL31, which is far less than the
+# other i.MX8M variants. Enable link time optimization to keep the image
+# within BL31_SIZE.
+ifeq (${SPD},trusty)
+ENABLE_LTO		:=	1
+endif
+
 USE_COHERENT_MEM	:=	1
 RESET_TO_BL31		:=	1
 A53_DISABLE_NON_TEMPORAL_HINT := 0
