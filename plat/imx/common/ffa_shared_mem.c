@@ -28,7 +28,7 @@ static bool ffa_range_overlaps_secure(uintptr_t base, size_t size)
 	}
 
 	/* BL31 */
-	if ((base < BL31_BASE + BL31_SIZE) && (end > BL31_BASE)) {
+	if ((base < BL31_LIMIT) && (end > BL31_BASE)) {
 		return true;
 	}
 #if defined(BL32_BASE) && defined(BL32_SIZE)
