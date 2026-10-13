@@ -379,7 +379,7 @@ int dram_dvfs_handler(uint32_t smc_fid, void *handle,
 			SMC_RET1(handle, SMC_UNK);
 		}
 		SMC_RET1(handle, timing_info->fsp_table[x2]);
-	} else if (fsp_index > num_fsp) {
+	} else if (fsp_index >= num_fsp) {
 		/* fsp out of range */
 		SMC_RET1(handle, SMC_UNK);
 	} else if (fsp_index == cur_fsp) {
