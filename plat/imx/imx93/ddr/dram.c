@@ -366,9 +366,9 @@ int dram_dvfs_handler(uint32_t smc_fid, void *handle,
 		u_register_t x1, u_register_t x2, u_register_t x3)
 {
 	unsigned int fsp_index = x1;
-	uint32_t online_cpus = x2 - 1; 
 	uint64_t mpidr = read_mpidr_el1();
 	unsigned int cpu_id = MPIDR_AFFLVL1_VAL(mpidr);
+	uint32_t online_cpus;
 	int ret = 0;
 
 	/* get the fsp num, return the number of supported fsp */
@@ -385,6 +385,11 @@ int dram_dvfs_handler(uint32_t smc_fid, void *handle,
 	} else if (fsp_index == cur_fsp) {
 		SMC_RET1(handle, SMC_OK);
 	}
+
+	if (x2 == 0U || x2 > PLATFORM_CORE_COUNT) {
+		SMC_RET1(handle, SMC_UNK);
+	}
+	online_cpus = x2 - 1U;
 
 	in_progress = true;
 	dsb();
