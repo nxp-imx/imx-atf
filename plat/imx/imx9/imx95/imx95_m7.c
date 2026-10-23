@@ -53,6 +53,14 @@
 #define IMX95_M7_TCM_SIZE		U(0x00080000)	/* up to 512 KB TCML */
 #endif
 
+/* M7 firmware may also reside in a DDR carve-out instead of TCM. */
+#ifndef IMX95_M7_DRAM_BASE
+#define IMX95_M7_DRAM_BASE		U(0x80000000)
+#endif
+#ifndef IMX95_M7_DRAM_SIZE
+#define IMX95_M7_DRAM_SIZE		U(0x8000000)
+#endif
+
 static bool m7_in_window(uint64_t addr, uint32_t base, uint32_t size)
 {
 	return (addr >= base) && (addr < (uint64_t)base + size);
@@ -61,7 +69,11 @@ static bool m7_in_window(uint64_t addr, uint32_t base, uint32_t size)
 static bool m7_addr_valid(uint64_t addr)
 {
 	/* M7 reset vector must lie in the M7-view TCML (based at 0x0). */
-	return m7_in_window(addr, IMX95_M7_TCM_BASE, IMX95_M7_TCM_SIZE);
+	if (m7_in_window(addr, IMX95_M7_TCM_BASE, IMX95_M7_TCM_SIZE))
+		return true;
+
+	/* Also allow a DDR carve-out for firmware loaded into DRAM. */
+	return m7_in_window(addr, IMX95_M7_DRAM_BASE, IMX95_M7_DRAM_SIZE);
 }
 
 int imx_src_handler(uint32_t smc_fid, u_register_t x1, u_register_t x2,
