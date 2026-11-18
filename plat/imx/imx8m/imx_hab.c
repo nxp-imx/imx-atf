@@ -101,14 +101,6 @@ struct hab_rvt_api *g_hab_rvt_api = (struct hab_rvt_api *)HAB_RVT_BASE;
 #define IMX_DRAM_1_SIZE  (IMX_DRAM_BASE + IMX_DRAM_SIZE - IMX_DRAM_1_START)
 
 /*
- * Cached HAB lifecycle configuration, populated on first use. The default is a
- * value that is neither OPEN nor CLOSED so that, should the ROM report_status()
- * call be glitched/skipped, image authentication sub-functions are rejected
- * (the fail-safe outcome). See FIX-2 (VIMX-4).
- */
-static enum hab_config g_hab_lifecycle = HAB_CFG_RETURN;
-
-/*
  * Validate that a NS-supplied pointer argument [ptr, ptr + sz) lies entirely
  * within one of the NS DRAM banks and does not overlap BL31 or BL32 memory.
  * ROM HAB dereferences and writes through these pointers in EL3 context, so an
@@ -134,7 +126,7 @@ static bool hab_ptr_safe(u_register_t ptr, size_t sz)
 	      (end <= IMX_DRAM_0_START + IMX_DRAM_0_SIZE)) &&
 	    !((IMX_DRAM_1_SIZE != 0U) &&
 	      (p >= IMX_DRAM_1_START) &&
-	      (end <= IMX_DRAM_1_START + IMX_DRAM_1_SIZE))) {
+	      (end <= (uintptr_t)IMX_DRAM_1_START + (uintptr_t)IMX_DRAM_1_SIZE))) {
 		return false;
 	}
 
@@ -151,36 +143,6 @@ static bool hab_ptr_safe(u_register_t ptr, size_t sz)
 #endif
 
 	return true;
-}
-
-/*
- * Read the HAB lifecycle configuration from the ROM using a redundant
- * double-read so that a single fault-injection glitch cannot spoof a CLOSED
- * verdict. The result is cached for subsequent calls. See FIX-2 (VIMX-4).
- */
-static enum hab_config hab_get_lifecycle(void)
-{
-	enum hab_config cfg1 = HAB_CFG_RETURN, cfg2 = HAB_CFG_RETURN;
-	enum hab_state st1, st2;
-
-	if (g_hab_lifecycle == HAB_CFG_CLOSED) {
-		return g_hab_lifecycle;
-	}
-
-	if (g_hab_rvt_api == NULL) {
-		return HAB_CFG_RETURN;
-	}
-
-	g_hab_rvt_api->report_status(&cfg1, &st1);
-	g_hab_rvt_api->report_status(&cfg2, &st2);
-
-	if ((cfg1 == HAB_CFG_CLOSED) && (cfg2 == HAB_CFG_CLOSED)) {
-		g_hab_lifecycle = HAB_CFG_CLOSED;
-	} else {
-		g_hab_lifecycle = cfg1;
-	}
-
-	return g_hab_lifecycle;
 }
 
 /*******************************************************************************
@@ -210,34 +172,6 @@ int imx_hab_handler(uint32_t smc_fid,
 		}
 	}
 #endif
-
-	/*
-	 * Trust-boundary gates enforced once, before dispatch:
-	 *  - FIX-2 (VIMX-4): reject image authentication on non-CLOSED
-	 *    lifecycle devices, where ROM HAB accepts any image.
-	 *  - FIX-18 (VIMX-29, VIMX-6): restrict HAB oracle/diagnostic
-	 *    sub-functions to CLOSED-lifecycle devices.
-	 */
-	switch (x1) {
-	case IMX_SIP_HAB_AUTH_IMG:
-	case IMX_SIP_HAB_AUTH_IMG_NO_DCD:
-		if (hab_get_lifecycle() != HAB_CFG_CLOSED) {
-			ret = SMC_UNK;
-			goto out;
-		}
-		break;
-	case IMX_SIP_HAB_CHECK_TARGET:
-	case IMX_SIP_HAB_REPORT_STATUS:
-	case IMX_SIP_HAB_GET_VERSION:
-		if (hab_get_lifecycle() != HAB_CFG_CLOSED) {
-			ret = SMC_UNK;
-			goto out;
-		}
-		break;
-	default:
-		break;
-	}
-
 	switch (x1) {
 	case IMX_SIP_HAB_ENTRY:
 		ret = g_hab_rvt_api->entry();
@@ -328,8 +262,6 @@ int imx_hab_handler(uint32_t smc_fid,
 	default:
 		ret = SMC_UNK;
 	};
-
-out:
 
 #ifdef PLAT_XLAT_TABLES_DYNAMIC
 	if (mmap_remove_dynamic_region(IMX_DRAM_0_START, IMX_DRAM_0_SIZE)) {
